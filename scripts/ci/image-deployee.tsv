@@ -1,0 +1,28 @@
+# =============================================================================
+# image-deployee.tsv — LA cible que le scan de sécurité doit examiner.
+#
+# POURQUOI CE FICHIER EXISTE
+# Le workflow de scan portait autrefois le tag EN DUR dans son YAML
+# (`saas-v1.0.3`). Ce tag a cessé d'être déployé sans que personne ne le
+# remarque : le contrôle a continué de tourner, de rougir, et de rougir sur une
+# image que plus rien ne faisait tourner. Un contrôle qui fonctionne
+# parfaitement et qui répond à côté est pire qu'un contrôle cassé.
+#
+# CE QUI FAIT AUTORITÉ, ET QUI N'EST PAS CE FICHIER
+# La vérité de ce qui tourne est le cluster Nomad, pas cette ligne :
+#     nomad-v raw job inspect notifuse | grep '"image"'
+#     nomad-v images                       # verdict source-vs-live
+# Ce fichier est une COPIE DATÉE de ce relevé, parce que la forge GitHub n'a
+# aucun accès au cluster. Il périme donc par construction — et c'est pour ça
+# que `scan-image.sh` refuse de le croire sur parole : il vérifie que la cible
+# existe encore et qu'elle n'a pas décroché du flux de builds, et rend
+# MESURE NON ABOUTIE plutôt que de scanner une relique en silence.
+#
+# QUATRE COLONNES SÉPARÉES PAR UNE TABULATION.
+#   1 role      prod | staging  (seul `prod` est bloquant)
+#   2 image     référence complète, sans le tag
+#   3 tag       le tag relevé sur le cluster
+#   4 releve    date du relevé + la commande qui le refait
+#
+# role	image	tag	releve
+prod	ghcr.io/christ-roy/notifuse-veridian	v57.0-veridian.cc942a35	2026-09-02, nomad-v raw job inspect notifuse

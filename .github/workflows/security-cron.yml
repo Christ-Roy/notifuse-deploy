@@ -1,42 +1,95 @@
-name: Security cron — Trivy daily on deployed image
+name: Security cron — Trivy sur l'image déployée
 
-# Cron quotidien Trivy sur l'image Notifuse deployed (tag saas-v* du fork Veridian).
-# Détecte les CVE upstream sorties APRÈS le merge (entre 2 releases fork).
-# Si CRIT/HIGH apparaît : ce workflow fail, ouvrir une issue sur
-# Christ-Roy/notifuse-veridian pour bumper la base image, puis bump le tag
-# dans le compose (Dokploy ENV ou PR).
+# ─────────────────────────────────────────────────────────────────────────────
+# CE QUE CE WORKFLOW N'ÉNUMÈRE PAS
+# La liste de ce qu'il faut jouer vit dans `scripts/ci/controles.tsv`, pas ici.
+# Ce YAML installe, puis il appelle le lanceur. Un développeur rejoue
+# exactement la même chose en local :
+#     ./scripts/ci/verifier.sh derive
 #
-# L'image est buildée par Christ-Roy/notifuse-veridian (workflow veridian-ci.yml,
-# branche veridian). Ce cron scanne uniquement l'image deployed — il ne build rien.
+# CE QU'IL SCANNE
+# L'image RÉELLEMENT déployée, déclarée dans `scripts/ci/image-deployee.tsv` et
+# vérifiée à l'exécution (existence + non-péremption). Ce dépôt ne build
+# rien : l'image est construite par Christ-Roy/notifuse-veridian.
+#
+# HISTORIQUE — pourquoi ce workflow a été réécrit le 2026-09-02
+# La version précédente portait le tag EN DUR (`saas-v1.0.3`), relique de
+# l'époque Dokploy. La production tourne sous Nomad sur la série
+# `vNN.0-veridian.<sha>`. Le contrôle a donc rougi 61 fois sur une image que
+# plus rien ne faisait tourner, pendant que l'image en service n'était jamais
+# scannée. Le rouge est devenu du bruit, personne n'a agi, et GitHub a fini par
+# désactiver le workflow pour inactivité du dépôt (60 jours sans commit) :
+# 51 jours sans AUCUNE couverture, en silence.
+#
+# ⚠️ CE QUI LE RETUERA SI ON N'Y PREND PAS GARDE
+# GitHub désactive tout workflow `schedule` après 60 jours SANS ACTIVITÉ DU
+# DÉPÔT. Ce n'est pas lié aux échecs : un dépôt de déploiement où l'on ne
+# commite pas se fait désactiver, quoi qu'il arrive. L'état fait foi :
+#     gh workflow list -R Christ-Roy/notifuse-deploy --all
+# Un `state` à `disabled_inactivity` = plus aucune couverture, sans alerte.
+#
+# runs-on : le dépôt est PUBLIC, donc les runners hébergés sont gratuits et
+# c'est le bon choix. Ne PAS basculer sur un runner auto-hébergé : aucun n'est
+# enregistré sur ce dépôt (`gitops-ci runners notifuse-deploy`), et un label
+# sans runner ne bloque pas — il fait disparaître le job en silence derrière un
+# message de facturation trompeur.
+# ─────────────────────────────────────────────────────────────────────────────
 
 on:
   schedule:
-    - cron: '17 3 * * *'   # 3h17 UTC = 4h17/5h17 Paris (décalé du hub à 3h00)
+    - cron: '17 3 * * *'   # 3h17 UTC — décalé du hub à 3h00
   workflow_dispatch:
     inputs:
-      image-tag:
-        description: "Tag à scanner (override, défaut = saas-v1.0.3 = production active)"
+      simuler_echec:
+        description: "Éprouver le chemin d'échec : force une cible connue périmée (le run DOIT rougir)"
+        type: boolean
         required: false
-        default: 'saas-v1.0.3'
+        default: false
 
 permissions:
   contents: read
-  packages: read
+
+concurrency:
+  group: security-cron
+  cancel-in-progress: false
 
 jobs:
-  trivy-scan:
-    name: Trivy scan deployed image (CRIT/HIGH bloquant)
+  scan:
+    name: Trivy sur l'image déployée (CRIT/HIGH bloquant)
     runs-on: ubuntu-latest
     steps:
-      - name: Run Trivy vulnerability scanner
-        uses: aquasecurity/trivy-action@v0.36.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Installer Trivy
+        uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
         with:
-          image-ref: 'ghcr.io/christ-roy/notifuse-veridian:${{ github.event.inputs.image-tag || ''saas-v1.0.3'' }}'
-          severity: 'CRITICAL,HIGH'
-          exit-code: '1'
-          ignore-unfixed: true
-          format: 'table'
-          vuln-type: 'os,library'
-          timeout: '10m'
-        env:
-          TRIVY_CACHE_DIR: /tmp/trivy-cache
+          version: v0.70.0
+
+      # Le levier permanent : sans lui, un `if:` qu'on a vu s'allumer une fois
+      # redevient invérifiable au premier changement. Le journal dit clairement
+      # que ce rouge-là est PROVOQUÉ, pour qu'il ne se confonde jamais avec une
+      # vraie panne.
+      - name: ÉPREUVE — saboter la cible (uniquement si demandé)
+        if: ${{ inputs.simuler_echec }}
+        run: |
+          echo "::warning::ÉCHEC SIMULÉ demandé — cette exécution ne mesure RIEN de la production."
+          printf 'role\timage\ttag\treleve\n' > scripts/ci/image-deployee.tsv
+          printf 'prod\tghcr.io/christ-roy/notifuse-veridian\tv41.0-veridian.3b25382f\tEPREUVE\n' >> scripts/ci/image-deployee.tsv
+          # L'épreuve elle-même doit être éprouvée : si le sabotage n'a pas eu
+          # lieu, un vert ne prouverait rien du tout.
+          grep -q 'v41.0-veridian.3b25382f' scripts/ci/image-deployee.tsv \
+            || { echo "::error::le sabotage n'a PAS eu lieu, cette épreuve ne mesure rien"; exit 1; }
+
+      - name: Jouer le palier « derive »
+        run: |
+          set +e
+          ./scripts/ci/verifier.sh derive
+          rc=$?
+          set -e
+          echo "code de sortie du lanceur : $rc"
+          case "$rc" in
+            0) echo "::notice::Image déployée scannée — aucune CVE CRITICAL/HIGH corrigeable." ;;
+            1) echo "::error::CVE CRITICAL/HIGH corrigeables dans l'image EN PRODUCTION. Le correctif se fait dans Christ-Roy/notifuse-veridian (rebuild), puis le nouveau tag se reporte dans scripts/ci/image-deployee.tsv." ;;
+            *) echo "::error::MESURE NON ABOUTIE (code $rc) — le scan n'a PAS eu lieu, ou on n'a pas pu prouver qu'on scannait la bonne image. Ce n'est PAS « rien à signaler », et c'est PIRE qu'un rouge." ;;
+          esac
+          exit $rc

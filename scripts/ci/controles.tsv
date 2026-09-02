@@ -1,0 +1,22 @@
+# =============================================================================
+# controles.tsv — LA LISTE DE CE QU'IL FAUT JOUER, à un seul endroit.
+# Standard : ~/nomad-veridian/standards/controles-portables/CLAUDE.md
+# Lanceur  : ./scripts/ci/verifier.sh <palier>
+#
+# Ce dépôt ne contient AUCUN code applicatif : ni build, ni test unitaire, ni
+# lint. Il ne porte donc ni palier `rapide` ni palier `complet`. Il porte le
+# palier `derive`, et c'est le seul qui ait un sens ici.
+#
+# POURQUOI `derive` ET PAS `securite`
+# `derive` est le palier de ce qui pourrit SANS QUE PERSONNE NE COMMITE. C'est
+# exactement le cas : une CVE publiée demain rend l'image qui tourne
+# vulnérable, sans qu'une seule ligne n'ait bougé dans ce dépôt. Aucun
+# déclencheur lié à git ne peut voir ça — seul un rendez-vous quotidien le voit.
+#
+# SIX COLONNES SÉPARÉES PAR UNE TABULATION.
+#   1 paliers  2 nom  3 dossier  4 commande  5 exigences  6 raison
+#
+# paliers	nom	dossier	commande	exigences	raison
+#
+# ── derive : ce qui casse sans commit, vu par le rendez-vous quotidien ─────
+derive	scan-image-deployee	.	scripts/ci/scan-image.sh	outil:trivy,reseau	L'image QUI TOURNE en production accumule des CVE publiées après son build ; sans ce rendez-vous quotidien, personne ne le voit, puisque aucun commit ne le révélerait.
