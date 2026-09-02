@@ -330,6 +330,18 @@ jouer() {
       rapport+=("NON_ABOUTIE|${M_NOM[$i]}|commande introuvable à l'exécution (code 127)|${M_DOSSIER[$i]}|${M_CMD[$i]}")
       abouti_non=$((abouti_non + 1))
       [ "$arret" = "oui" ] && break
+    elif [ "$code" -eq "$NON_ABOUTIE" ]; then
+      # 2 = le contrôle applique le contrat des TROIS ÉTATS et dit lui-même
+      # qu'il n'a pas abouti. Le compter comme un échec effacerait précisément
+      # le troisième état que ce lanceur existe pour préserver — et ferait
+      # afficher « le contrôle a échoué » là où la vérité est « le contrôle n'a
+      # pas pu mesurer ». Constaté le 2026-09-02 sur notifuse-deploy : la forge
+      # a annoncé des CVE en production alors que le scan n'avait jamais tourné,
+      # sa cible étant périmée.
+      jaune "  ⚠️  NON ABOUTIE — le contrôle rend le code 2 : il n'a pas pu mesurer (${fin}s)"
+      rapport+=("NON_ABOUTIE|${M_NOM[$i]}|le contrôle rend le code 2 : mesure non aboutie|${M_DOSSIER[$i]}|${M_CMD[$i]}")
+      abouti_non=$((abouti_non + 1))
+      [ "$arret" = "oui" ] && break
     else
       rouge "  ✗ ${M_NOM[$i]} — code $code (${fin}s)"
       rapport+=("ECHEC|${M_NOM[$i]}|code de sortie $code|${M_DOSSIER[$i]}|${M_CMD[$i]}")
